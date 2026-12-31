@@ -96,9 +96,10 @@ const SearchContent = () => {
         setBoss({ boss: npcName });
         setSuggestions([]);
         const data = await getBossData(npcName);
+        if (!data) return;
         setBossData([data, npcName]);
         setFeatured((prev) => {
-            const updated = [...prev.filter(boss => boss.name !== npcName), { name: npcName, image: data?.Inventory[4] }];
+            const updated = [...prev.filter(boss => boss.name !== npcName), { name: npcName, image: data.image }];
             return updated.slice(-6);
         });
         navigate("/simulator", { state: { bossData: [data, npcName] } });
@@ -106,7 +107,7 @@ const SearchContent = () => {
 
     const getBossData = async (npcName) => {
         try {
-            const response = await fetch(`${apiDomain}/get-boss`, {
+            const response = await fetch(`${apiDomain}/sessions`, {
                 method: "POST",
                 headers: {
                     'content-type': 'application/json',
@@ -136,7 +137,7 @@ const SearchContent = () => {
         if (data) {
             setBossData([data, nameToSearch]);
             setFeatured((prev) => {
-                const updated = [...prev.filter(b => b.name !== nameToSearch), { name: nameToSearch, image: data?.Inventory[4] }];
+                const updated = [...prev.filter(b => b.name !== nameToSearch), { name: nameToSearch, image: data.image }];
                 return updated.slice(-6);
             });
             setSuggestions([]);

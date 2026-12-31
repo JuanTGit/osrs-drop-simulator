@@ -7,6 +7,7 @@ function DropSimulator(){
 	const apiDomain = import.meta.env.VITE_API_DOMAIN
 	const location = useLocation();
 	const bossData = location.state?.bossData;
+	const sessionUrl = `${apiDomain}/sessions/${bossData?.[0].id}`;
 
 
 	const [inventoryItems, setInventoryItems] = useState({});
@@ -22,7 +23,7 @@ function DropSimulator(){
 		if (bossData) {
 			try {
 				// console.log("Boss data received:", bossData);
-				setStatData(prev => ({...prev, 'image': bossData[0].Inventory[4]}))
+				setStatData(prev => ({...prev, 'image': bossData[0].image}))
 	
 				function capitalizeWords(str) {
 					return str.split(' ').map(word => {
@@ -58,12 +59,12 @@ function DropSimulator(){
 
 	const recentlyDeleted = async () => {
 		try {
-			const res = await fetch(`${apiDomain}/get-drop/drop-current`);
+			const res = await fetch(`${sessionUrl}/rolls/last`, { method: 'DELETE' });
 			const data = await res.json();
 			return data;
 		} catch (error) {
 			console.error("Failed to fetch data:", error);
-			return { Inventory: [], total: 0 };
+			return { inventory: {}, total: 0 };
 		}
 	};
 
@@ -76,7 +77,7 @@ function DropSimulator(){
 			return
 		}
 		const data = await recentlyDeleted();
-		updateOrRemoveItem(itemName, data.Inventory, data.total);
+		updateOrRemoveItem(itemName, data.inventory, data.total);
 	};
 
 	const updateOrRemoveItem = (itemName, updatedInventory, totalValue) => {
@@ -115,17 +116,17 @@ function DropSimulator(){
 
 	const getData = async () => {
 		try{
-			let res = await fetch(`${apiDomain}/get-drop`)
+			let res = await fetch(`${sessionUrl}/rolls`, { method: 'POST' })
 			let data = await res.json()
 			console.log(data)
-			const rolledDrop = data.Inventory[2]
-			setStatData(prev => ({...prev, 'value': data.Inventory[0], 'kills':data.Inventory[3], 'image': data.Inventory[4]}))
+			const rolledDrop = data.drop
+			setStatData(prev => ({...prev, 'value': data.total, 'kills': data.kills, 'image': data.image}))
 			setCurrentDrop({rolledDrop})
 			console.log(rolledDrop['name'])
 			setCurrentDrop({
 				value: rolledDrop.value,
 				image: rolledDrop.image,
-				rarity: rolledDrop.rarity[1],
+				rarity: rolledDrop.rarity,
 				itemName: rolledDrop.name,
 				quantity: rolledDrop.quantity,
 			})
@@ -136,8 +137,8 @@ function DropSimulator(){
 				return {
 					...prevItems,
 					[rolledDrop.name]: {
-						quantity: data.Inventory[1][rolledDrop.name].quantity, // Increment quantity
-						value: data.Inventory[1][rolledDrop.name].value, // Update value
+						quantity: data.inventory[rolledDrop.name].quantity, // Increment quantity
+						value: data.inventory[rolledDrop.name].value, // Update value
 						itemName: rolledDrop.name, // Update name
 						image: rolledDrop.image, // Update image
 					},
@@ -149,7 +150,7 @@ function DropSimulator(){
 	
 	}
 	const clearInventory = async () => {
-		return fetch(`${apiDomain}/clear-inventory`)
+		return fetch(`${sessionUrl}/items`, { method: 'DELETE' })
 	};
 	const handleClearInventory = async () => {
 		await clearInventory();

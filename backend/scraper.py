@@ -1,78 +1,75 @@
 import requests
 from bs4 import BeautifulSoup
-import shared_state as shared_state
 
-item_details = {}
+WIKI = "https://oldschool.runescape.wiki"
+HEADERS = {
+    "User-Agent": "osrs-drop-simulator (https://github.com/JuanTGit/osrs-drop-simulator)"
+}
 
-def update_item_details():
-	global item_details  # Ensure you're modifying the global dictionary
 
-	# Clear previous item details
-	item_details.clear()
+def to_chance(text):
+    text = text.replace(",", "").replace("~", "").split("×")[-1]
+    if "/" not in text:
+        return None
+    top, bottom = text.split("/")
+    return float(top) / float(bottom)
 
-	# Dynamically fetch the boss wiki page based on the updated boss name
-	headers = {
-		'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
-	}
-	boss_url = f"https://oldschool.runescape.wiki/w/{shared_state.boss_name}"
-	response = requests.get(boss_url, headers=headers)
 
-	soup = BeautifulSoup(response.text, "html.parser")
-	
-	# Parse the page and populate item_details
-	boss_tables = soup.find_all('table', attrs={'class': 'item-drops'})
-	boss_table = soup.find('table', attrs={'class': 'infobox-monster'})
+def get_page(name):
+    response = requests.get(
+        f"{WIKI}/api.php",
+        params={
+            "action": "parse",
+            "page": name,
+            "redirects": 1,
+            "prop": "text",
+            "format": "json",
+            "formatversion": 2,
+        },
+        headers=HEADERS,
+        timeout=10,
+    )
+    response.raise_for_status()
+    data = response.json()
+    if "error" in data:
+        raise LookupError(f"No wiki page called {name}")
+    return BeautifulSoup(data["parse"]["text"], "html.parser")
 
-	boss_image = boss_table.find('img')['src']
-	
-	item_details['boss_image'] = f'https://oldschool.runescape.wiki{boss_image}'
-	
-	for table in boss_tables:
-		table_name = table.find_previous('h3').text
-		print(table_name)
-		
-		rows = table.find_all('tr')
-		# print(rows)
-		
-		for row in rows[1:]:
-			item_name_cell = row.find('td', attrs={'class': 'item-col'})
-			item_quantity_cell = row.find('td', attrs={'data-sort-value': True})
-			item_rarity_cell = row.find('span', attrs={'data-drop-fraction': True})
-			item_value_cell = row.find('td', attrs={'class': 'ge-column'})
-			item_img_cell = row.find('td', attrs={'class': 'inventory-image'})
 
-			image_url = None
-			if item_img_cell:
-				img_tag = item_img_cell.find('img', attrs={'src': True})
-				if img_tag:
-					image_url = img_tag['src']
+def scrape_boss(name):
+    soup = get_page(name)
 
-			img_src = f'https://oldschool.runescape.wiki{image_url}'
+    infobox = soup.find("table", attrs={"class": "infobox-monster"})
+    if infobox is None:
+        raise LookupError(f"{name} is not a monster")
+    image = WIKI + infobox.find("img")["src"]
 
-			if item_name_cell and item_quantity_cell and item_rarity_cell and item_value_cell:
-				item_name = item_name_cell.text.strip()
-				item_quantity = item_quantity_cell['data-sort-value']
-				item_rarity = item_rarity_cell['data-drop-fraction'].replace(',', '')
-				item_rarity_fraction = item_rarity_cell['data-drop-oneover']
-				item_value = item_value_cell['data-sort-value']
+    drops = []
+    for table in soup.find_all("table", attrs={"class": "item-drops"}):
+        for row in table.find_all("tr")[1:]:
+            item = row.find("td", attrs={"class": "item-col"})
+            quantity = row.find("td", attrs={"data-sort-value": True})
+            rarity = row.find("span", attrs={"data-drop-fraction": True})
+            value = row.find("td", attrs={"class": "ge-column"})
+            picture = row.select_one("td.inventory-image img[src]")
 
-				def convert_drops(string):
-					string = string.replace('~', '')
-					if '/' in string:
-						numerator, denominator = map(float, string.split('/'))
-						return numerator / denominator
+            if not (item and quantity and rarity and value):
+                continue
+            chance = to_chance(rarity["data-drop-fraction"])
+            if chance is None or item.text.strip() == "Nothing":
+                continue
 
-				if table_name not in item_details:
-					item_details[table_name] = []
+            drops.append(
+                {
+                    "name": item.text.strip(),
+                    "quantity": round(float(quantity["data-sort-value"])),
+                    "value": round(float(value["data-sort-value"])),
+                    "chance": chance,
+                    "rarity": rarity["data-drop-oneover"],
+                    "image": WIKI + picture["src"] if picture else None,
+                }
+            )
 
-				item_details[table_name].append({
-					"name": item_name,
-					"quantity": item_quantity,
-					"rarity": [convert_drops(item_rarity), item_rarity_fraction],
-					"value": item_value,
-					"image": img_src
-				})
-try:
-    update_item_details()
-except Exception as e:
-    print(str(e))
+    if not drops:
+        raise LookupError(f"{name} has no drops to roll")
+    return image, drops
