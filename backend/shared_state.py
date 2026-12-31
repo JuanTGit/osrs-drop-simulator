@@ -1,1 +1,0 @@
-boss_name = "General_Graardor"
